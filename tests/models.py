@@ -1,0 +1,43 @@
+from datetime import date, datetime
+from enum import StrEnum
+
+from whenever import Date, Instant, PlainDateTime, ZonedDateTime
+
+from cyphermodel import Field, Node, Relationship
+
+
+class Person(Node):
+    name: str = Field(primary_key=True)
+    born: int | None = None
+    nickname: str | None = Field(default=None, stored=False)
+
+
+class Movie(Node):
+    title: str = Field(primary_key=True)
+    released: int = Field(index=True)
+    tagline: str | None = None
+
+
+class ActsIn(Relationship[Person, Movie]):
+    roles: list[str] = []
+
+
+class Directs(Relationship[Person, Movie]):
+    pass
+
+
+class Genre(StrEnum):
+    DRAMA = "drama"
+    SCIENCE_FICTION = "science fiction"
+
+
+class Event(Node):
+    code: str = Field(primary_key=True)
+    genre: Genre = Genre.DRAMA
+    at: datetime | None = None
+    local: datetime | None = None
+    day: date | None = None
+    instant: Instant | None = None
+    zoned: ZonedDateTime | None = None
+    plain: PlainDateTime | None = None
+    calendar_day: Date | None = None
