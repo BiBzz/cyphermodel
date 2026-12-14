@@ -1,14 +1,14 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, time, timedelta, timezone
+from datetime import time, timedelta, timezone
 from decimal import Decimal
 from typing import Generic, TypeVar
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 import pytest
 from neo4j.time import DateTime as Neo4jDateTime
 from pydantic import BaseModel, HttpUrl, SecretStr
+from whenever import Instant, ZonedDateTime
 
 from cyphermodel import (
     Field,
@@ -192,7 +192,7 @@ def test_values_sent_to_the_graph() -> None:
     assert to_graph({"rows": [Row(amount=Decimal("1.5"))]}) == {
         "rows": [{"amount": "1.5"}]
     }
-    moment = datetime(2026, 12, 14, tzinfo=UTC)
+    moment = Instant.from_utc(2026, 12, 14).to_stdlib()
     assert to_graph(moment) is moment
     assert graph_properties(Event(code="e", genre=Genre.DRAMA))["genre"] == "drama"
 
@@ -208,7 +208,7 @@ def test_result_accessors() -> None:
 
 
 def test_zoned_datetimes_are_sent_with_pytz_zones() -> None:
-    moment = datetime(2026, 3, 29, 3, 30, tzinfo=ZoneInfo("Europe/Paris"))
+    moment = ZonedDateTime(2026, 3, 29, 3, 30, tz="Europe/Paris").to_stdlib()
     sent = to_graph(moment)
     assert sent == moment
     assert sent.tzinfo.zone == "Europe/Paris"

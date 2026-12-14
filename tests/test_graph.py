@@ -1,12 +1,11 @@
-from datetime import UTC, date, datetime, timedelta
+from datetime import datetime
 from typing import LiteralString
-from zoneinfo import ZoneInfo
 
 import pytest
 from neo4j import AsyncGraphDatabase
 from neo4j.exceptions import Neo4jError
 from pydantic import BaseModel
-from whenever import Date, Instant, PlainDateTime, ZonedDateTime
+from whenever import Date, Instant, PlainDateTime, TimeDelta, ZonedDateTime
 
 from cyphermodel import (
     CypherModelError,
@@ -199,15 +198,15 @@ async def test_read_transactions_refuse_writes(graph: Graph) -> None:
 
 
 async def test_dates(graph: Graph) -> None:
-    paris = ZoneInfo("Europe/Paris")
+    zoned = ZonedDateTime(2026, 12, 14, 22, 30, tz="Europe/Paris")
     event = Event(
         code="launch",
         genre=Genre.SCIENCE_FICTION,
-        at=datetime(2026, 12, 14, 21, 30, tzinfo=UTC),
-        local=datetime(2026, 12, 14, 21, 30),
-        day=date(2026, 12, 14),
+        at=Instant.from_utc(2026, 12, 14, 21, 30).to_stdlib(),
+        local=PlainDateTime(2026, 12, 14, 21, 30).to_stdlib(),
+        day=Date(2026, 12, 14).to_stdlib(),
         instant=Instant.from_utc(2026, 12, 14, 21, 30),
-        zoned=ZonedDateTime(2026, 12, 14, 22, 30, tz="Europe/Paris"),
+        zoned=zoned,
         plain=PlainDateTime(2026, 12, 14, 22, 30),
         calendar_day=Date(2026, 12, 14),
     )
@@ -218,10 +217,10 @@ async def test_dates(graph: Graph) -> None:
         moment = await session.cypher(
             "MATCH (e:Event) RETURN e.zoned", returns=datetime
         )
-        assert moment.one() == datetime(2026, 12, 14, 22, 30, tzinfo=paris)
+        assert moment.one() == zoned.to_stdlib()
         later = await session.cypher(
             "MATCH (e:Event) RETURN e.instant + $gap",
-            {"gap": timedelta(hours=1)},
+            {"gap": TimeDelta(hours=1).to_stdlib()},
             returns=Instant,
         )
         assert later.one() == Instant.from_utc(2026, 12, 14, 22, 30)

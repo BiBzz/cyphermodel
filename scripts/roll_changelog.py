@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import re
 import sys
-from datetime import date
 from pathlib import Path
 from typing import NoReturn
+
+from whenever import Date
 
 CHANGELOG = Path(__file__).resolve().parent.parent / "CHANGELOG.md"
 UNRELEASED = "## [Unreleased]"
@@ -68,7 +69,7 @@ def main(argv: list[str]) -> None:
 
     text = text.replace(
         UNRELEASED,
-        f"{UNRELEASED}\n\n## [{version}] - {date.today().isoformat()}",
+        f"{UNRELEASED}\n\n## [{version}] - {Date.today_in_system_tz().format_iso()}",
         1,
     )
     base = link.group("base")

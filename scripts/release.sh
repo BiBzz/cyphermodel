@@ -35,7 +35,7 @@ version="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)"
 [ -n "$version" ] || die "cannot read the version from pyproject.toml"
 tag="v${version}"
 ! git rev-parse -q --verify "refs/tags/${tag}" >/dev/null || die "tag ${tag} already exists locally"
-notes="$(python3 scripts/roll_changelog.py "$version" --released)"
+notes="$(uv run --frozen --quiet python scripts/roll_changelog.py "$version" --released)"
 
 step "Checking ${REMOTE}"
 git fetch --quiet "$REMOTE" "$RELEASE_BRANCH"
