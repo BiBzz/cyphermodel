@@ -3,17 +3,15 @@ from __future__ import annotations
 from contextvars import ContextVar
 from functools import cache
 from re import compile as compile_pattern
-from types import NoneType, UnionType
+from types import NoneType
 from typing import (
     TYPE_CHECKING,
     Any,
     ClassVar,
     Generic,
     TypeVar,
-    Union,
     dataclass_transform,
     get_args,
-    get_origin,
 )
 
 from pydantic import BaseModel
@@ -28,7 +26,7 @@ from pydantic.fields import FieldInfo
 from ._errors import ModelDefinitionError
 from ._expression import Property, check_identifier
 from ._fields import Field, graph_field
-from ._values import is_map, to_graph
+from ._values import is_map, is_union, to_graph
 
 _WORD_BOUNDARY = compile_pattern(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 
@@ -178,7 +176,7 @@ def nullable_properties(model: type[GraphModel]) -> list[str]:
 def _accepts_none(annotation: Any) -> bool:
     if annotation is Any or annotation is None or annotation is NoneType:
         return True
-    if get_origin(annotation) in (Union, UnionType):
+    if is_union(annotation):
         return any(_accepts_none(arg) for arg in get_args(annotation))
     return False
 

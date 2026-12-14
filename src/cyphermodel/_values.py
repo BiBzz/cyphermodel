@@ -97,10 +97,16 @@ def from_graph(value: Any) -> Any:
     return value
 
 
+def is_union(annotation: Any) -> bool:
+    """Whether an annotation is a union, written `X | Y` or `Optional[X]`."""
+    # Optional[X] and X | Y are distinct objects until Python 3.14
+    return get_origin(annotation) in (Union, UnionType)
+
+
 def _unwrap(annotation: Any) -> Any:
     while get_origin(annotation) is Annotated:
         annotation = get_args(annotation)[0]
-    if get_origin(annotation) in (Union, UnionType):
+    if is_union(annotation):
         members = [arg for arg in get_args(annotation) if arg is not type(None)]
         if len(members) == 1:
             return _unwrap(members[0])
