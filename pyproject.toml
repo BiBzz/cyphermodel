@@ -1,6 +1,6 @@
 [project]
 name = "cyphermodel"
-version = "0.0.1"
+version = "0.1.0"
 description = "Graph databases in Python, fully async and strongly typed: Pydantic models for Cypher."
 readme = "README.md"
 license = "MIT"
@@ -12,29 +12,74 @@ maintainers = [
     { name = "Business Agile", email = "contact@businessagile.eu" },
 ]
 requires-python = ">=3.11"
+keywords = ["cypher", "neo4j", "memgraph", "graph", "ogm", "orm", "pydantic", "asyncio", "fastapi", "sqlmodel"]
 classifiers = [
-    "Development Status :: 1 - Planning",
+    "Development Status :: 3 - Alpha",
     "Framework :: AsyncIO",
+    "Framework :: FastAPI",
     "Framework :: Pydantic :: 2",
     "Intended Audience :: Developers",
+    "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Database",
+    "Topic :: Database :: Front-Ends",
     "Typing :: Typed",
 ]
-dependencies = []
+dependencies = [
+    "neo4j>=5.28.0",
+    "pydantic>=2.12.0",
+    "pytz>=2024.1",
+]
+
+[project.optional-dependencies]
+whenever = ["whenever>=0.11.0"]
 
 [project.urls]
 Homepage = "https://cyphermodel.businessagile.eu"
 Documentation = "https://cyphermodel.businessagile.eu"
 Repository = "https://github.com/BiBzz/cyphermodel"
 Issues = "https://github.com/BiBzz/cyphermodel/issues"
+Changelog = "https://github.com/BiBzz/cyphermodel/blob/development/CHANGELOG.md"
 
 [dependency-groups]
+dev = [
+    "mypy==2.4.1",
+    "pytest==9.2.0",
+    "pytest-asyncio==1.5.0",
+    "ruff==0.17.6",
+    "types-pytz==2026.6.0.20261122",
+    "whenever==0.11.0",
+]
 docs = ["zensical==0.0.71"]
 
+[tool.uv]
+exclude-newer = "2026-11-30T00:00:00Z"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "C4"]
+
+[tool.mypy]
+python_version = "3.11"
+strict = true
+files = ["src", "tests", "docs_src", "scripts"]
+plugins = ["pydantic.mypy"]
+
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling==1.33.0"]
 build-backend = "hatchling.build"
 
-[tool.uv]
-exclude-newer = "2026-10-23T00:00:00Z"
+[tool.hatch.build.targets.sdist]
+exclude = [".gitlab-ci.yml", ".gitlab", ".github", "docs", "overrides", "mkdocs.yml", ".cache", ".python-version"]

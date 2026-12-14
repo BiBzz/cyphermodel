@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 #
-# Tag a release: the version is merged through a merge request first, then this
-# script signs the tag; the GitLab mirror carries it to GitHub, whose Release
-# workflow publishes to PyPI.
+# Tag a release: the version and the changelog entry are merged through a merge
+# request first, then this script signs the tag; the GitLab mirror carries it to
+# GitHub, whose Release workflow publishes to PyPI.
 #
 #   scripts/release.sh [--yes]
 #
-# It refuses to tag from another branch, a tree that differs from origin, an
-# unsigned commit or a version already tagged.
+# It refuses to tag from another branch, a tree that differs from origin, a
+# version already tagged, or a version without its changelog section.
 
 set -euo pipefail
 
@@ -35,6 +35,7 @@ version="$(sed -n 's/^version = "\(.*\)"$/\1/p' pyproject.toml)"
 [ -n "$version" ] || die "cannot read the version from pyproject.toml"
 tag="v${version}"
 ! git rev-parse -q --verify "refs/tags/${tag}" >/dev/null || die "tag ${tag} already exists locally"
+notes="$(python3 scripts/roll_changelog.py "$version" --released)"
 
 step "Checking ${REMOTE}"
 git fetch --quiet "$REMOTE" "$RELEASE_BRANCH"
@@ -43,13 +44,19 @@ git fetch --quiet "$REMOTE" "$RELEASE_BRANCH"
 [ -z "$(git ls-remote --tags "$REMOTE" "refs/tags/${tag}")" ] || die "tag ${tag} already exists on ${REMOTE}"
 [ "$(git log -1 --format=%G?)" = "G" ] || die "the released commit is not signed with a trusted key"
 
-step "Replaying the checks the Release workflow runs"
-uv sync --frozen --quiet --group docs
-uv run zensical build --clean >/dev/null
-uv build --quiet --out-dir "$(mktemp -d)"
+step "Replaying the checks CI runs"
+uv sync --frozen --quiet
+uv run ruff check .
+uv run ruff format --check .
+uv run mypy
+[ -n "${CYPHERMODEL_TEST_DATABASES:-}" ] || die "set CYPHERMODEL_TEST_DATABASES to run the tests against real databases"
+uv run pytest -q
 
 step "Signing ${tag}"
-git tag --sign -m "Release ${version}" "$tag"
+# git tag defaults to --cleanup=strip, which would eat the ### headings
+git tag --sign --cleanup=whitespace -m "Release ${version}
+
+${notes}" "$tag"
 git tag -v "$tag" >/dev/null 2>&1 || die "the tag signature does not verify"
 
 if ! $assume_yes; then
