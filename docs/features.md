@@ -4,9 +4,6 @@ description: "The goals of CypherModel: async from end to end on the Neo4j drive
 
 # Features
 
-!!! warning "Design phase"
-    These are the goals CypherModel is built against. Each one lands with its documentation and tests.
-
 ## Designed for async Python
 
 Web frameworks, task queues and data pipelines are async today, while most Python graph libraries still wrap a synchronous driver. A synchronous call inside an `async def` route blocks every other request of the process, so libraries end up telling you to write synchronous routes and let a thread pool absorb the waits.
@@ -16,9 +13,10 @@ CypherModel runs every query on the async Neo4j driver. A query is awaited like 
 ## Strongly typed, end to end
 
 - Node and relationship models are typed classes.
-- Query builders know which model they return: `select(Person)` yields `Person` objects, `select(Person, Movie)` yields `tuple[Person, Movie]`.
+- Query builders know which model they return: `select(Person)` yields `Person` objects.
 - Raw Cypher declares what it returns, and the result is checked and built as those models.
-- The package ships its type information and is checked with a strict type checker in CI.
+- The package ships its type information and is checked with mypy in strict mode in CI.
+- Raw Cypher must be a literal string: values travel as parameters, never inside the query.
 
 ## Pydantic models
 
@@ -34,9 +32,9 @@ CypherModel does not try to replace Cypher. The query builder covers the everyda
 
 ## Built for heavy writes
 
-- Writes are grouped and sent with `UNWIND`, one query for many rows.
-- Managed transactions retry transient conflicts, and every attempt can be counted.
-- Writers that touch the same node can share a queue with a single writer, so that many concurrent tasks attaching edges to one node stop conflicting.
+- Writes are grouped and sent with `UNWIND`, one query for many rows, in one transaction per commit.
+- Managed transactions retry transient conflicts, and the race of two concurrent `MERGE` on the same key in Memgraph is retried too.
+- Coming next: writers that touch the same node will share a queue with a single writer, so that many concurrent tasks attaching edges to one node stop conflicting.
 
 These patterns come from a production pipeline that links millions of scientific publications in Memgraph.
 

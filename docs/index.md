@@ -1,5 +1,5 @@
 ---
-description: "CypherModel: Pydantic models for graph databases that speak Cypher (Memgraph, Neo4j), async from end to end and strongly typed. Designed in the open."
+description: "CypherModel: Pydantic models for graph databases that speak Cypher (Memgraph, Neo4j), async from end to end and strongly typed."
 ---
 
 <style>
@@ -16,7 +16,7 @@ description: "CypherModel: Pydantic models for graph databases that speak Cypher
 </p>
 <p align="center">
 <a href="https://github.com/BiBzz/cyphermodel/blob/development/LICENSE" target="_blank"><img src="img/badges/license.svg" alt="License: MIT"></a>
-<img src="img/badges/status.svg" alt="Status: design phase">
+<img src="img/badges/status.svg" alt="Status: alpha">
 <img src="img/badges/python.svg" alt="Python 3.11+">
 </p>
 
@@ -30,39 +30,33 @@ description: "CypherModel: Pydantic models for graph databases that speak Cypher
 
 ---
 
-!!! warning "Design phase"
-    CypherModel is being designed in the open. The code on this page shows the **target API**, which is not released yet. Follow the repository to see it land, or [open an issue](https://github.com/BiBzz/cyphermodel/issues) to shape it.
-
-CypherModel is a library for working with **graph databases** that speak **Cypher** (Memgraph, Neo4j) from Python code, with Python objects. It is designed to be **async from end to end**, **strongly typed**, and to keep Cypher one step away rather than hiding it.
+CypherModel is a library for working with **graph databases** that speak **Cypher** (Memgraph, Neo4j) from Python code, with Python objects. It is **async from end to end**, **strongly typed**, and keeps Cypher one step away rather than hiding it.
 
 **CypherModel** is based on Python type annotations, and powered by <a href="https://docs.pydantic.dev" target="_blank">Pydantic</a> and the async <a href="https://neo4j.com/docs/api/python-driver/current/" target="_blank">Neo4j Python driver</a>, which both Neo4j and Memgraph recommend.
 
 The key features are:
 
-* **Async first**: every call that reaches the database is awaited. No thread pool in disguise, no event loop blocked by a synchronous driver.
-* **Strongly typed**: nodes, relationships and query results are typed models. Your editor completes properties, and your type checker catches a wrong label before the database does.
+* **Async only**: every call that reaches the database is awaited. No thread pool in disguise, no synchronous twin of the API.
+* **Strongly typed**: nodes, relationships and query results are typed models. `select(Person)` returns `Person` objects, a misspelt property is a type error, and raw Cypher declares what it returns.
 * **Pydantic models**: a node is a Pydantic model. The same class validates input, serializes output in your API, and maps to the graph.
-* **Relationships are first class**: a relationship is a model with its own properties, its source and its target, not an attribute hidden in a node.
-* **Cypher stays close**: a typed query builder covers the common cases, and raw Cypher with typed results covers the rest.
-* **Built for load**: writes are batched with `UNWIND`, and concurrent writers that share a node can be serialized instead of fighting over it.
+* **Relationships are first class**: a relationship is a model with its own properties, its source and its target.
+* **Cypher stays close**: a typed query builder covers the common reads, and raw Cypher with typed results covers the rest.
+* **Built for load**: a session gathers what you add and writes it in one transaction, batched with `UNWIND` and merged on primary keys.
+* **Neo4j and Memgraph**: tested against both, with the constraints and indexes each one needs.
 
 ## Graph databases in FastAPI
 
 **CypherModel** is designed to fit **FastAPI** applications: the same models validate requests, document the OpenAPI schema and talk to the graph, and every route stays `async def`.
 
-It follows the path opened by <a href="https://sqlmodel.tiangolo.com" target="_blank">SQLModel</a> for SQL databases: a thin layer on top of Pydantic and a solid driver, carefully designed to be compatible with both.
+It follows the path opened by <a href="https://sqlmodel.tiangolo.com" target="_blank">SQLModel</a> for SQL databases: a thin layer on top of Pydantic and a solid driver.
 
 ## Requirements
 
-A recent and currently supported <a href="https://www.python.org/downloads/" target="_blank">version of Python</a>.
+A recent and currently supported <a href="https://www.python.org/downloads/" target="_blank">version of Python</a>, 3.11 or later.
 
-As **CypherModel** is based on **Pydantic** and the **Neo4j driver**, it requires them. They are installed with it.
-
-A graph database reachable over Bolt: **Memgraph** or **Neo4j**.
+A graph database reachable over Bolt: **Neo4j** 5 or later, or **Memgraph**.
 
 ## Installation
-
-Once the first version is released:
 
 ```console
 $ pip install cyphermodel
@@ -70,23 +64,25 @@ $ pip install cyphermodel
 Successfully installed cyphermodel neo4j pydantic
 ```
 
+To use the <a href="https://whenever.readthedocs.io" target="_blank">whenever</a> date and time types in your models:
+
+```console
+$ pip install "cyphermodel[whenever]"
+```
+
 ## Example
 
 For an introduction to graph databases and Cypher, see the <a href="https://memgraph.com/docs/querying" target="_blank">Memgraph</a> and <a href="https://neo4j.com/docs/cypher-manual/current/" target="_blank">Neo4j</a> guides.
 
-Here is a quick example of the target API. ✨
-
 ### A small graph
 
-Let's say we have people, movies, and who acted in what:
+Let's say we have people, movies, and who acts in what:
 
 ```cypher
-(:Person {name: "Keanu Reeves", born: 1964})-[:ACTED_IN {roles: ["Neo"]}]->(:Movie {title: "The Matrix", released: 1999})
+(:Person {name: "Keanu Reeves", born: 1964})-[:ACTS_IN {roles: ["Neo"]}]->(:Movie {title: "The Matrix", released: 1999})
 ```
 
 ### Create the models
-
-Then you could create **CypherModel** models like this:
 
 ```python
 from cyphermodel import Field, Node, Relationship
@@ -99,80 +95,100 @@ class Person(Node):
 
 class Movie(Node):
     title: str = Field(primary_key=True)
-    released: int
+    released: int = Field(index=True)
 
 
-class ActedIn(Relationship[Person, Movie]):
+class ActsIn(Relationship[Person, Movie]):
     roles: list[str] = []
 ```
 
 The class `Person` is a **node model**, its label is `Person`. Each attribute is a property, and `name` identifies a person.
 
-The class `ActedIn` is a **relationship model** from a `Person` to a `Movie`, its type is `ACTED_IN`. Its properties belong to the relationship itself.
+The class `ActsIn` is a **relationship model** from a `Person` to a `Movie`, its type is `ACTS_IN`. Its properties belong to the relationship itself.
+
+### Connect and create the schema
+
+```python
+from cyphermodel import Graph
+
+graph = Graph("bolt://localhost:7687", auth=("neo4j", "password"))
+
+
+async def prepare() -> None:
+    await graph.create_all([Person, Movie])
+```
+
+`create_all()` adds a unique constraint on each primary key and an index on `released`, in the syntax of the database it talks to.
 
 ### Write to the graph
 
-```python hl_lines="1  6  10-16"
-from cyphermodel import Graph
-
+```python
 keanu = Person(name="Keanu Reeves", born=1964)
 matrix = Movie(title="The Matrix", released=1999)
 
-graph = Graph("bolt://localhost:7687")
 
-
-async def main() -> None:
+async def write() -> None:
     async with graph.session() as session:
-        session.add_all([
-            keanu,
-            matrix,
-            ActedIn(source=keanu, target=matrix, roles=["Neo"]),
-        ])
+        session.add_all(
+            [
+                keanu,
+                matrix,
+                ActsIn(source=keanu, target=matrix, roles=["Neo"]),
+            ]
+        )
         await session.commit()
 ```
 
-The session gathers what you add and writes it in one transaction, with `MERGE` on the primary keys, batched with `UNWIND`.
+The session gathers what you add and writes it in one transaction, with `MERGE` on the primary keys, batched with `UNWIND`. Writing the same objects again changes nothing.
 
 ### Read from the graph
 
-```python hl_lines="1  6-8"
-from cyphermodel import select
+```python
+from cyphermodel import col, desc, select
 
 
-async def actors_of_the_90s() -> list[Person]:
+async def born_before(year: int) -> list[Person]:
     async with graph.session() as session:
-        statement = select(Person).where(Person.acted_in(Movie.released < 2000))
+        statement = (
+            select(Person)
+            .where(col(Person.born) < year)
+            .order_by(desc(Person.born))
+            .limit(10)
+        )
         people = await session.exec(statement)
         return people.all()
 ```
 
-`people.all()` is a `list[Person]`, and your editor knows it. How traversals are spelled (`Person.acted_in(...)` here) is one of the open design questions.
+`people.all()` is a `list[Person]`, and your editor knows it. `col()` tells the type checker that `Person.born` is a query expression here, which it needs for a property that may be `None`. `await session.get(Movie, "The Matrix")` reads one node by its primary key.
 
 ### Raw Cypher, still typed
 
 When a query is better written in Cypher, write it in Cypher and keep the types:
 
 ```python
-async def co_actors(name: str) -> list[Person]:
+async def roles() -> list[tuple[Person, ActsIn, Movie]]:
     async with graph.session() as session:
         result = await session.cypher(
-            """
-            MATCH (:Person {name: $name})-[:ACTED_IN]->(:Movie)<-[:ACTED_IN]-(other:Person)
-            RETURN DISTINCT other
-            """,
-            {"name": name},
-            returns=Person,
+            "MATCH (p:Person)-[r:ACTS_IN]->(m:Movie) RETURN p, r, m",
+            returns=(Person, ActsIn, Movie),
         )
         return result.all()
 ```
 
+`returns=` takes one type or a tuple of types, one per column: node and relationship models, Pydantic models read from the columns, or any type Pydantic validates. Queries run in a read transaction unless you pass `write=True`, and the query must be a literal string, so values always travel as parameters.
+
 ### Editor support everywhere
 
-Models are plain Pydantic models with type annotations, so autocompletion, inline errors and type checking work in models, in queries and on results, before anything reaches the database.
+Models are plain Pydantic models with type annotations, so autocompletion, inline errors and type checking work in models, in queries and on results, before anything reaches the database. The package is checked with mypy in strict mode.
 
 ## Pydantic and the Neo4j driver
 
 **CypherModel** is a thin layer on two well maintained projects. A `Node` is a Pydantic model, so everything Pydantic does still works: validation, serialization, JSON Schema. Queries run on the async Neo4j driver, in managed read or write transactions, retried by the driver on transient errors.
+
+## Author
+
+Created by [Alexandre BERREBI](https://businessagile.eu/en/about), maintained by
+[Business Agile](https://businessagile.eu).
 
 ## License
 

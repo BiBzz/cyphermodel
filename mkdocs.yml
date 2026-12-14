@@ -57,6 +57,7 @@ nav:
   - CypherModel: index.md
   - features.md
   - design.md
+  - architecture.md
   - About:
     - about/legal-notice.md
     - about/privacy.md
