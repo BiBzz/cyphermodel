@@ -1,11 +1,79 @@
 stages:
+  - verify
   - docs
+
+default:
+  # uv 0.13.4 on Python 3.12; the non-slim image ships git
+  image: ghcr.io/astral-sh/uv:0.13.4-python3.12-trixie@sha256:62b4b66ebb8e2b59f09307693a12732eb56eca8b13a951a2da536dfed9ac5c55
+
+variables:
+  UV_CACHE_DIR: .uv-cache
+  UV_LINK_MODE: copy
+  UV_FROZEN: "1"
+
+.verify: &verify
+  stage: verify
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG =~ /^v\d/
+  cache:
+    key:
+      files:
+        - uv.lock
+    paths:
+      - .uv-cache
+  before_script:
+    - uv sync
+
+lint:
+  <<: *verify
+  script:
+    - uv run ruff check .
+    - uv run ruff format --check .
+
+typecheck:
+  <<: *verify
+  script:
+    - uv run mypy
+
+test:
+  <<: *verify
+  parallel:
+    matrix:
+      - UV_PYTHON: ["3.11", "3.12", "3.13", "3.14"]
+  services:
+    - name: neo4j:5.26.33-community@sha256:51d0314ef86074f519003da8dd4daaa9fff72b8479672b742d7cab7f3064e3ed
+      alias: neo4j-5
+      variables:
+        NEO4J_AUTH: none
+        NEO4J_server_memory_heap_max__size: 512m
+        NEO4J_server_memory_pagecache_size: 128m
+    - name: neo4j:2026.10.1-community@sha256:7dbd307cc8f35d6a061cf71659d3d8f783c3db9e8c2f5bb9d54f77921931952a
+      alias: neo4j-2026
+      variables:
+        NEO4J_AUTH: none
+        NEO4J_server_memory_heap_max__size: 512m
+        NEO4J_server_memory_pagecache_size: 128m
+    - name: memgraph/memgraph:3.14.0@sha256:a732421217951066e42f5749111bc3d0c7b51b12c756be04850d4dafa84cc05e
+      alias: memgraph
+  variables:
+    CYPHERMODEL_TEST_DATABASES: "neo4j-5=bolt://neo4j-5:7687,neo4j-2026=bolt://neo4j-2026:7687,memgraph=bolt://memgraph:7687"
+  script:
+    - uv run python scripts/wait_for_databases.py
+    - uv run pytest -q
 
 .docs: &docs
   stage: docs
-  image: ghcr.io/astral-sh/uv:0.7.13-python3.12-bookworm-slim
+  needs: []
+  cache:
+    key:
+      files:
+        - uv.lock
+    paths:
+      - .uv-cache
   script:
-    - uv sync --locked --group docs
+    - uv sync --group docs
     - uv run zensical build --clean
 
 docs:

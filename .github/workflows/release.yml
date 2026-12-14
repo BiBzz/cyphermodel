@@ -21,6 +21,24 @@ jobs:
       contents: read
       id-token: write
 
+    env:
+      CYPHERMODEL_TEST_DATABASES: neo4j-5=bolt://localhost:7687,neo4j-2026=bolt://localhost:7688,memgraph=bolt://localhost:7689
+
+    services:
+      neo4j-5:
+        image: neo4j:5.26.33-community@sha256:51d0314ef86074f519003da8dd4daaa9fff72b8479672b742d7cab7f3064e3ed
+        env:
+          NEO4J_AUTH: none
+        ports: ["7687:7687"]
+      neo4j-2026:
+        image: neo4j:2026.10.1-community@sha256:7dbd307cc8f35d6a061cf71659d3d8f783c3db9e8c2f5bb9d54f77921931952a
+        env:
+          NEO4J_AUTH: none
+        ports: ["7688:7687"]
+      memgraph:
+        image: memgraph/memgraph:3.14.0@sha256:a732421217951066e42f5749111bc3d0c7b51b12c756be04850d4dafa84cc05e
+        ports: ["7689:7687"]
+
     steps:
       - uses: actions/checkout@v7
 
@@ -33,10 +51,21 @@ jobs:
       - name: Check the tag matches the declared version
         run: test "v$(uv version --short)" = "$GITHUB_REF_NAME"
 
-      - name: Build the documentation
+      - name: Install the project
+        run: uv sync
+
+      - name: Lint
         run: |
-          uv sync --group docs
-          uv run zensical build --clean
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Type check
+        run: uv run mypy
+
+      - name: Test
+        run: |
+          uv run python scripts/wait_for_databases.py
+          uv run pytest -q
 
       - name: Build
         run: uv build
