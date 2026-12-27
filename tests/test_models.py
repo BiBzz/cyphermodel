@@ -26,10 +26,26 @@ from cyphermodel import (
     or_,
     select,
 )
-from cyphermodel._model import check_endpoints, graph_properties, key_of
+from cyphermodel._model import (
+    check_endpoints,
+    graph_properties,
+    key_of,
+    most_precise,
+)
 from cyphermodel._values import to_graph
 
-from .models import ActsIn, Event, Genre, Movie, Person
+from .models import (
+    ActsIn,
+    Event,
+    Genre,
+    Keyed,
+    Movie,
+    Person,
+    Publication,
+    Subject,
+    Substance,
+    SubstanceFamily,
+)
 
 
 class Actor(Person):
@@ -312,10 +328,65 @@ def test_generic_nodes() -> None:
     assert IntTagged(code="c", tag=1).tag == 1
 
 
-def test_relationship_ends_must_be_the_declared_models() -> None:
-    edge = ActsIn(source=Actor(name="Keanu Reeves"), target=MATRIX_UNIT)
-    with pytest.raises(TypeError, match="declare the relationship on Actor"):
+def test_relationship_ends_accept_subclasses_only() -> None:
+    check_endpoints(ActsIn(source=Actor(name="Keanu Reeves"), target=MATRIX_UNIT))
+    edge = ActsIn(source=Person(name="Keanu Reeves"), target=MATRIX_UNIT)
+    edge.source = MATRIX_UNIT  # type: ignore[assignment]
+    with pytest.raises(TypeError, match="ActsIn.source is a Movie, not a Person"):
         check_endpoints(edge)
 
 
 MATRIX_UNIT = Movie(title="The Matrix", released=1999)
+
+
+class Drug(Substance):
+    pass
+
+
+class SubstanceView(Substance):
+    __label__ = "Substance"
+
+
+class SubstanceFood(Substance, SubstanceFamily):
+    pass
+
+
+class TaggedSubject(Subject, Generic[X]):
+    tag: X
+
+
+class IntTaggedSubject(TaggedSubject[int]):
+    pass
+
+
+def test_labels_are_inherited_from_labelled_bases() -> None:
+    assert Subject.__inherited_labels__ == ()
+    assert Substance.__inherited_labels__ == ("Subject",)
+    assert Drug.__inherited_labels__ == ("Substance", "Subject")
+    assert SubstanceFood.__inherited_labels__ == (
+        "Substance",
+        "SubstanceFamily",
+        "Subject",
+    )
+    assert IntTaggedSubject.__inherited_labels__ == ("Subject",)
+
+
+def test_a_graph_model_shares_fields_without_a_label() -> None:
+    assert Publication.__label__ == "Publication"
+    assert Publication.__inherited_labels__ == ()
+    assert key_of(Publication(key="paper")) == "paper"
+    query, _ = select(Publication).where(Keyed.key == "paper").compile()
+    assert query == "MATCH (n:`Publication`)\nWHERE n.`key` = $p0\nRETURN n"
+
+
+def test_the_most_precise_model_is_read() -> None:
+    assert most_precise(Subject, {"Subject"}) is Subject
+    assert most_precise(Subject, {"Subject", "Substance"}) is Substance
+    assert most_precise(Subject, {"Subject", "Substance", "Drug"}) is Drug
+    assert most_precise(Substance, {"Subject", "SubstanceFamily"}) is Substance
+    # a view is read when it is asked for
+    assert most_precise(SubstanceView, {"Subject", "Substance"}) is SubstanceView
+    # two unrelated subclasses match, neither is more precise
+    both = {"Subject", "Substance", "SubstanceFamily"}
+    assert most_precise(Subject, both) is Subject
+    assert most_precise(Subject, {*both, "SubstanceFood"}) is SubstanceFood

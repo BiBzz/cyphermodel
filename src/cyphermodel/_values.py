@@ -103,19 +103,19 @@ def is_union(annotation: Any) -> bool:
     return get_origin(annotation) in (Union, UnionType)
 
 
-def _unwrap(annotation: Any) -> Any:
+def unwrap(annotation: Any) -> Any:
     while get_origin(annotation) is Annotated:
         annotation = get_args(annotation)[0]
     if is_union(annotation):
         members = [arg for arg in get_args(annotation) if arg is not type(None)]
         if len(members) == 1:
-            return _unwrap(members[0])
+            return unwrap(members[0])
     return annotation
 
 
 def to_whenever(annotation: Any, value: Any) -> Any:
     """A stdlib date or time as the whenever type a field declares, if it does."""
-    target = _unwrap(annotation)
+    target = unwrap(annotation)
     if (
         value is None
         or not isinstance(target, type)
@@ -150,7 +150,7 @@ def whenever_fields(model: type[BaseModel]) -> dict[str, Any]:
         return {}
     found: dict[str, Any] = {}
     for name, info in model.model_fields.items():
-        target = _unwrap(info.annotation)
+        target = unwrap(info.annotation)
         if (
             isinstance(target, type)
             and target.__module__.partition(".")[0] == "whenever"

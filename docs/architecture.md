@@ -11,7 +11,7 @@ This page records how CypherModel is built and why, for contributors. The [desig
 | Module | Role |
 |---|---|
 | `_fields.py` | `Field()`, a Pydantic field carrying a `GraphField` (primary key, unique, index, stored) in its metadata |
-| `_model.py` | `GraphMeta`, `GraphModel`, `Node`, `Relationship[S, T]`: labels, types, primary keys, identifier checks |
+| `_model.py` | `GraphMeta`, `GraphModel`, `Node`, `Relationship[S, T]`: labels and their inheritance, types, primary keys, identifier checks |
 | `_expression.py` | `Property`, predicates, orderings, and their compilation to Cypher with parameters |
 | `_select.py` | `select()` and the immutable `Select` statement |
 | `_graph.py` | `Graph` (driver, dialect, schema) and `Session` (unit of work, reads, raw Cypher) |
@@ -31,15 +31,24 @@ This page records how CypherModel is built and why, for contributors. The [desig
 
 Rejected: descriptor typed fields (`born: Prop[int | None]`). They type soundly, but the annotations stop being plain Pydantic, which goes against "Pydantic is the model".
 
+## Inherited labels
+
+A node carries its own label and the labels of the node models its class inherits from: a `Substance(Subject)` is written `:Substance:Subject`. The type checker already takes a `Substance` where a `Subject` is expected, so the graph says the same.
+
+- **The own label identifies.** Nodes are merged, deleted and matched as relationship ends on the label of their own class and its primary key; a `SET` then adds the inherited labels. `MERGE` on every label would create a second node when the existing one lacks an inherited label, as nodes written by 0.1.0 do. Such a node gets its inherited labels the next time it is written, and `select()` on the base does not find it before.
+- **Reads take the most precise model.** `get()`, `exec()` and `cypher()` build a node read as a base with the subclass its labels name, relationship ends included. When two unrelated subclasses match, or when the subclass is not imported, the node is read as the model asked for. A subclass that reuses the label of its base (`__label__ = "Person"` on a `Person` subclass) is a view: it is read only when asked for. Nodes inside a collection (`returns=list[Subject]`) are read as the declared model.
+- **Fields without a label.** Inheriting from a node model always brings its label. Fields shared by unrelated node models go in a `GraphModel` subclass, listed before `Node`: `class Publication(Keyed, Node)`. It is not a node, so it has no label, no constraint of its own, and `select()` refuses it.
+- **A key declared on a base node model is shared.** `create_all()` constrains it on the label of the base, so two nodes of different subclasses cannot have the same key. Without that constraint, `get()` on the base raises `MultipleResultsFound` for a key found twice. To keep the keys apart, declare the key on each subclass, directly or through a `GraphModel`.
+
 ## Unit of work
 
 `add()`, `add_all()` and `delete()` record operations keyed by model and primary key (by both ends for a relationship), so the last change to an object wins. `commit()` groups them by model and step, and runs one managed write transaction:
 
 1. relationship deletes, then node deletes (`DETACH DELETE`), so that a relationship added to a node deleted in the same commit fails instead of vanishing;
-2. node merges: `UNWIND $rows AS row MERGE (n:Label {key: row.key}) SET n += row.properties`;
+2. node merges: `UNWIND $rows AS row MERGE (n:Label {key: row.key}) SET n:Inherited, n += row.properties`;
 3. relationship merges, which `MATCH` both ends and count the input rows they wrote (`count(DISTINCT row)`, so duplicate keys cannot hide a missing row): a missing end raises `MissingEndpointError` and rolls everything back, instead of skipping the row silently.
 
-A relationship end must be an instance of the declared node model, not of a subclass, since a subclass has its own label and would not be matched. After a failed commit the pending work stays, for `commit()` again or `rollback()`.
+A relationship end is an instance of the declared node model or of a subclass. It is matched on the label and key of its own class, so relationships are also grouped by the classes of their ends. After a failed commit the pending work stays, for `commit()` again or `rollback()`.
 
 Rows are split by `Graph(batch_size=...)`. `SET n += row.properties` with a `None` value removes the property, and leaves undeclared properties alone. A relationship is identified by its ends and type, so there is one per pair and type.
 

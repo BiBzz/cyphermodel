@@ -13,6 +13,7 @@ from cyphermodel import (
     Field,
     Graph,
     MissingEndpointError,
+    MultipleResultsFound,
     Node,
     Relationship,
     col,
@@ -22,7 +23,20 @@ from cyphermodel import (
 )
 
 from .conftest import DATABASES
-from .models import ActsIn, Directs, Event, Genre, Movie, Person
+from .models import (
+    ActsIn,
+    Directs,
+    Event,
+    Genre,
+    Keyed,
+    Mentions,
+    Movie,
+    Person,
+    Publication,
+    Subject,
+    Substance,
+    SubstanceFamily,
+)
 
 KEANU = Person(name="Keanu Reeves", born=1964)
 CARRIE = Person(name="Carrie-Anne Moss", born=1967)
@@ -307,6 +321,10 @@ async def test_required_nullable_fields_read_back(graph: Graph) -> None:
         session.add(Reading(code="r", value=None))
         await session.commit()
         assert await session.get(Reading, "r") == Reading(code="r", value=None)
+        rows = await session.cypher(
+            "MATCH (r:Reading) RETURN r", returns=Reading | None
+        )
+        assert rows.one() == Reading(code="r", value=None)
 
 
 async def test_reads_explain_what_they_cannot_hydrate(graph: Graph) -> None:
@@ -321,3 +339,110 @@ async def test_reads_explain_what_they_cannot_hydrate(graph: Graph) -> None:
             await session.cypher(query, returns=Person)
         result = await session.cypher(query, returns=Person | None)
         assert result.all() == [None]
+
+
+PAPER = Publication(key="paper")
+BPA = Substance(key="bpa", name="Bisphenol A", cas="80-05-7")
+BISPHENOLS = SubstanceFamily(key="bisphenols", name="Bisphenols", members=2)
+
+
+async def test_subclasses_are_written_with_the_label_of_their_base(
+    graph: Graph,
+) -> None:
+    async with graph.session() as session:
+        session.add_all([PAPER, BPA, BISPHENOLS])
+        await session.commit()
+        rows = await session.cypher("MATCH (n) RETURN n.key AS key, labels(n) AS found")
+        assert {row["key"]: sorted(row["found"]) for row in rows.all()} == {
+            "paper": ["Publication"],
+            "bpa": ["Subject", "Substance"],
+            "bisphenols": ["Subject", "SubstanceFamily"],
+        }
+
+
+async def test_a_base_reads_the_nodes_of_its_subclasses(graph: Graph) -> None:
+    async with graph.session() as session:
+        session.add_all([PAPER, BPA, BISPHENOLS, Subject(key="other")])
+        await session.commit()
+        subjects = await session.exec(select(Subject).order_by(Subject.key))
+        assert subjects.all() == [BISPHENOLS, BPA, Subject(key="other")]
+        assert await session.get(Subject, "bpa") == BPA
+        assert await session.get(Substance, "bisphenols") is None
+        optional = await session.cypher(
+            "MATCH (n:Substance) RETURN n", returns=Subject | None
+        )
+        assert optional.all() == [BPA]
+
+
+async def test_a_relationship_to_a_base_accepts_its_subclasses(graph: Graph) -> None:
+    edges = [
+        Mentions(source=PAPER, target=BPA, count=3),
+        Mentions(source=PAPER, target=BISPHENOLS),
+    ]
+    async with graph.session() as session:
+        session.add_all([PAPER, BPA, BISPHENOLS, *edges])
+        await session.commit()
+        query: LiteralString = (
+            "MATCH (p:Publication)-[r:MENTIONS]->(s:Subject) "
+            "RETURN p, r, s ORDER BY r.count DESC"
+        )
+        found = await session.cypher(query, returns=(Publication, Mentions, Subject))
+        assert found.all() == [(PAPER, edge, edge.target) for edge in edges]
+        session.delete(edges[0])
+        await session.commit()
+        found = await session.cypher(query, returns=(Publication, Mentions, Subject))
+        assert found.all() == [(PAPER, edges[1], BISPHENOLS)]
+
+
+async def test_a_node_without_the_inherited_label_is_merged(graph: Graph) -> None:
+    async with graph.session() as session:
+        await session.cypher(
+            "CREATE (:Substance {key: 'bpa'}), (:Publication {key: 'paper'})",
+            write=True,
+        )
+        session.add(Mentions(source=PAPER, target=BPA))
+        await session.commit()
+        assert await session.get(Subject, "bpa") is None
+        session.add(BPA)
+        await session.commit()
+        assert await session.get(Subject, "bpa") == BPA
+    assert await count(graph) == 2
+
+
+async def test_a_key_shared_by_two_subclasses(graph: Graph) -> None:
+    family = SubstanceFamily(key="bpa")
+    async with graph.session() as session:
+        session.add_all([PAPER, BPA, family])
+        session.add(Mentions(source=PAPER, target=BPA, count=1))
+        session.add(Mentions(source=PAPER, target=family, count=2))
+        await session.commit()
+        with pytest.raises(MultipleResultsFound):
+            await session.get(Subject, "bpa")
+        rows = await session.cypher(
+            "MATCH ()-[r:MENTIONS]->(s:SubstanceFamily) RETURN r.count", returns=int
+        )
+        assert rows.all() == [2]
+    assert await count(graph, "MATCH ()-[r]->() RETURN count(r)") == 2
+
+
+class Topic(Keyed, Node):
+    pass
+
+
+class Hazard(Topic):
+    pass
+
+
+class Use(Topic):
+    pass
+
+
+async def test_the_key_of_a_base_is_unique_across_its_subclasses(graph: Graph) -> None:
+    await graph.create_all([Topic, Hazard, Use])
+    async with graph.session() as session:
+        session.add(Hazard(key="shared"))
+        await session.commit()
+        session.add(Use(key="shared"))
+        with pytest.raises(Neo4jError):
+            await session.commit()
+    assert await count(graph) == 1

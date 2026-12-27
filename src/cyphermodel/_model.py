@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Collection
 from contextvars import ContextVar
 from functools import cache
 from re import compile as compile_pattern
@@ -95,7 +96,11 @@ class GraphMeta(ModelMetaclass):
 
 
 class GraphModel(BaseModel, metaclass=GraphMeta):
-    """Base of node and relationship models."""
+    """Base of node and relationship models.
+
+    Subclass it to share fields between node models without sharing a label:
+    `class Keyed(GraphModel)`, then `class Person(Keyed, Node)`.
+    """
 
     __graph_properties__: ClassVar[dict[str, str]] = {}
 
@@ -187,9 +192,13 @@ def is_concrete(cls: type[BaseModel]) -> bool:
 
 
 class Node(GraphModel):
-    """A node model: its label is the class name, or `__label__`."""
+    """A node model: its label is the class name, or `__label__`.
+
+    Its nodes also carry the labels of the node models it inherits from.
+    """
 
     __label__: ClassVar[str] = "Node"
+    __inherited_labels__: ClassVar[tuple[str, ...]] = ()
     __primary_key__: ClassVar[str | None] = None
 
     @classmethod
@@ -200,6 +209,12 @@ class Node(GraphModel):
         if "__label__" not in cls.__dict__:
             cls.__label__ = cls.__name__
         check_identifier(cls.__label__, "label")
+        inherited = [
+            base.__label__
+            for base in cls.__mro__[1:]
+            if issubclass(base, Node) and base is not Node and is_concrete(base)
+        ]
+        cls.__inherited_labels__ = tuple(dict.fromkeys(inherited))
         keys = [
             name
             for name, info in cls.model_fields.items()
@@ -210,6 +225,38 @@ class Node(GraphModel):
                 f"{cls.__name__} declares several primary keys: {', '.join(keys)}"
             )
         cls.__primary_key__ = keys[0] if keys else None
+
+
+def node_models(base: type[Node] = Node) -> list[type[Node]]:
+    """The node models defined so far that inherit from this one."""
+    found: dict[type[Node], None] = {}
+    pending = list(base.__subclasses__())
+    while pending:
+        model = pending.pop(0)
+        if model not in found:
+            found[model] = None
+            pending.extend(model.__subclasses__())
+    return [model for model in found if is_concrete(model)]
+
+
+def most_precise(model: type[Node], labels: Collection[str]) -> type[Node]:
+    """The subclass a node with these labels belongs to, or the model itself."""
+    matching = [
+        candidate
+        for candidate in node_models(model)
+        if candidate.__label__ in labels
+        # a subclass that reuses the label of its base is only a view of it
+        and candidate.__label__ not in candidate.__inherited_labels__
+    ]
+    leaves = [
+        candidate
+        for candidate in matching
+        if not any(
+            other is not candidate and issubclass(other, candidate)
+            for other in matching
+        )
+    ]
+    return leaves[0] if len(leaves) == 1 else model
 
 
 def primary_key(model: type[Node]) -> tuple[str, str]:
@@ -273,10 +320,9 @@ def endpoint(model: type[Relationship[Any, Any]], end: str) -> type[Node]:
 def check_endpoints(instance: Relationship[Any, Any]) -> None:
     for end in ("source", "target"):
         declared = endpoint(type(instance), end)
-        actual = type(getattr(instance, end))
-        if actual is not declared:
+        node = getattr(instance, end)
+        if not isinstance(node, declared):
             raise TypeError(
-                f"{type(instance).__name__}.{end} is a {actual.__name__}, whose label "
-                f"is not {declared.__label__}: declare the relationship on "
-                f"{actual.__name__} itself"
+                f"{type(instance).__name__}.{end} is a {type(node).__name__}, "
+                f"not a {declared.__name__}"
             )

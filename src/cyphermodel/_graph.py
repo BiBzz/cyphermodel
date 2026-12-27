@@ -19,10 +19,9 @@ from ._model import (
     Node,
     Relationship,
     check_endpoints,
-    endpoint,
     graph_properties,
-    is_concrete,
     key_of,
+    node_models,
     primary_key,
 )
 from ._result import Result
@@ -121,7 +120,7 @@ class Graph:
         dialect = await self.dialect()
         statements = [
             statement
-            for model in (_all_nodes() if models is None else models)
+            for model in (node_models() if models is None else models)
             for statement in _schema(model, dialect)
         ]
         async with self.driver.session(database=self.database) as session:
@@ -130,17 +129,6 @@ class Graph:
                 result = await session.run(_trusted(statement))
                 await result.consume()
         return statements
-
-
-def _all_nodes() -> list[type[Node]]:
-    found: list[type[Node]] = []
-    pending = list(Node.__subclasses__())
-    while pending:
-        model = pending.pop(0)
-        if is_concrete(model):
-            found.append(model)
-        pending.extend(model.__subclasses__())
-    return found
 
 
 def _schema(model: type[Node], dialect: Dialect) -> list[str]:
@@ -230,6 +218,7 @@ class Session:
             check_endpoints(instance)
             identity = (
                 type(instance),
+                _ends(instance),
                 key_of(instance.source),
                 key_of(instance.target),
             )
@@ -386,17 +375,28 @@ class Session:
 def _plan(
     pending: Iterable[tuple[int, GraphModel]],
 ) -> list[tuple[str, list[dict[str, Any]], type[GraphModel] | None]]:
-    groups: dict[tuple[int, type[GraphModel]], list[dict[str, Any]]] = {}
+    groups: dict[
+        tuple[int, type[GraphModel], tuple[type[Node], ...]], list[dict[str, Any]]
+    ] = {}
     for step, instance in pending:
-        groups.setdefault((step, type(instance)), []).append(_row(step, instance))
+        group = (step, type(instance), _ends(instance))
+        groups.setdefault(group, []).append(_row(step, instance))
     return [
         (
-            _statement(step, model),
+            _statement(step, model, ends),
             rows,
             model if step == _RELATIONSHIP_MERGE else None,
         )
-        for (step, model), rows in sorted(groups.items(), key=lambda item: item[0][0])
+        for (step, model, ends), rows in sorted(
+            groups.items(), key=lambda item: item[0][0]
+        )
     ]
+
+
+def _ends(instance: GraphModel) -> tuple[type[Node], ...]:
+    if isinstance(instance, Relationship):
+        return type(instance.source), type(instance.target)
+    return ()
 
 
 def _row(step: int, instance: GraphModel) -> dict[str, Any]:
@@ -411,15 +411,18 @@ def _row(step: int, instance: GraphModel) -> dict[str, Any]:
     return row
 
 
-def _statement(step: int, model: type[GraphModel]) -> str:
+def _statement(step: int, model: type[GraphModel], ends: tuple[type[Node], ...]) -> str:
     if issubclass(model, Node):
         key = quote(primary_key(model)[1])
         node = f"(n:{quote(model.__label__)} {{{key}: row.key}})"
         if step == _NODE_MERGE:
-            return f"UNWIND $rows AS row MERGE {node} SET n += row.properties"
+            inherited = "".join(f":{quote(p)}" for p in model.__inherited_labels__)
+            labels = f"n{inherited}, " if inherited else ""
+            # merging on every label would duplicate a node that lacks one of them
+            return f"UNWIND $rows AS row MERGE {node} SET {labels}n += row.properties"
         return f"UNWIND $rows AS row MATCH {node} DETACH DELETE n"
     assert issubclass(model, Relationship)
-    source, target = endpoint(model, "source"), endpoint(model, "target")
+    source, target = ends
     source_key, target_key = (
         quote(primary_key(source)[1]),
         quote(primary_key(target)[1]),

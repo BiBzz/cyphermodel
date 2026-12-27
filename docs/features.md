@@ -26,6 +26,46 @@ A node is a Pydantic model: validation, serialization, aliases, computed fields 
 
 Graphs are about relationships. A relationship model declares its source and target node models and its own properties, and is created, matched and deleted like a node.
 
+## Labels follow inheritance
+
+A node model that inherits from another one carries both labels, so a base class groups several kinds of nodes:
+
+```python
+class Subject(Node):
+    key: str = Field(primary_key=True)
+
+
+class Substance(Subject):
+    cas: str | None = None
+
+
+class SubstanceFamily(Subject):
+    pass
+
+
+class Mentions(Relationship[Publication, Subject]):
+    pass
+```
+
+A `Substance` is written `:Substance:Subject`. `select(Subject)` returns substances and families, each as its own class, and `Mentions` accepts both. The primary key of `Subject` is shared by all its subclasses.
+
+To share fields without sharing a label, put them in a `GraphModel` and list it before `Node`:
+
+```python
+class Keyed(GraphModel):
+    key: str = Field(primary_key=True)
+
+
+class Publication(Keyed, Node):
+    pass
+
+
+class Author(Keyed, Node):
+    pass
+```
+
+A `Publication` is written `:Publication` only, and a publication and an author may have the same key.
+
 ## Cypher, one step away
 
 CypherModel does not try to replace Cypher. The query builder covers the everyday matches, filters, traversals and pagination; anything else is written in Cypher, with parameters, and still returns typed models.

@@ -3,7 +3,7 @@ from enum import StrEnum
 
 from whenever import Date, Instant, PlainDateTime, ZonedDateTime
 
-from cyphermodel import Field, Node, Relationship
+from cyphermodel import Field, GraphModel, Node, Relationship
 
 
 class Person(Node):
@@ -41,3 +41,27 @@ class Event(Node):
     zoned: ZonedDateTime | None = None
     plain: PlainDateTime | None = None
     calendar_day: Date | None = None
+
+
+class Keyed(GraphModel):
+    key: str = Field(primary_key=True)
+
+
+class Publication(Keyed, Node):
+    pass
+
+
+class Subject(Keyed, Node):
+    name: str | None = None
+
+
+class Substance(Subject):
+    cas: str | None = None
+
+
+class SubstanceFamily(Subject):
+    members: int = 0
+
+
+class Mentions(Relationship[Publication, Subject]):
+    count: int = 1

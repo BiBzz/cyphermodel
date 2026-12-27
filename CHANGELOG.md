@@ -7,6 +7,24 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- `select()`, `get()` and `cypher()` read a node asked for as a base model with
+  the most precise subclass its labels name.
+- A relationship declared on a base model accepts its subclasses.
+- Documented: a `GraphModel` subclass shares fields between node models without
+  sharing a label, as in `class Publication(Keyed, Node)`.
+
+### Changed
+
+- **Breaking:** a node is also written with the labels of the node models its
+  class inherits from: with `class Actor(Person)`, an `Actor` is now
+  `:Actor:Person`, is found by `select(Person)`, and shares the primary key
+  constraint of `Person`. To share fields only, move them to a `GraphModel`.
+  Nodes written by 0.1.0 get these labels when they are written again.
+- `returns=Model | None` reads an absent property as `None` when its field is
+  required and accepts `None`, as `returns=Model` does.
+
 ## [0.1.0] - 2026-12-14
 
 First version published on PyPI.

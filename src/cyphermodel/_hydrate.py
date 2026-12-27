@@ -8,8 +8,15 @@ from neo4j.graph import Relationship as Neo4jRelationship
 from pydantic import BaseModel, TypeAdapter
 
 from ._errors import CypherModelError
-from ._model import GraphModel, Relationship, endpoint, nullable_properties
-from ._values import from_graph, to_whenever, with_whenever
+from ._model import (
+    GraphModel,
+    Node,
+    Relationship,
+    endpoint,
+    most_precise,
+    nullable_properties,
+)
+from ._values import from_graph, is_union, to_whenever, unwrap, with_whenever
 
 
 @cache
@@ -19,6 +26,11 @@ def _adapter(target: Any) -> TypeAdapter[Any]:
 
 def hydrate(target: Any, value: Any) -> Any:
     """A value read from the driver, validated as `target`."""
+    if isinstance(value, Neo4jNode):
+        if is_union(target):
+            target = unwrap(target)
+        if isinstance(target, type) and issubclass(target, Node):
+            target = most_precise(target, value.labels)
     if isinstance(target, type) and issubclass(target, BaseModel):
         if value is None:
             raise CypherModelError(
