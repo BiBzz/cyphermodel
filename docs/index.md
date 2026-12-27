@@ -40,6 +40,7 @@ The key features are:
 * **Strongly typed**: nodes, relationships and query results are typed models. `select(Person)` returns `Person` objects, a misspelt property is a type error, and raw Cypher declares what it returns.
 * **Pydantic models**: a node is a Pydantic model. The same class validates input, serializes output in your API, and maps to the graph.
 * **Relationships are first class**: a relationship is a model with its own properties, its source and its target.
+* **Labels follow inheritance**: with `class Actor(Person)`, an actor carries both labels, and `select(Person)` returns it as an `Actor`.
 * **Cypher stays close**: a typed query builder covers the common reads, and raw Cypher with typed results covers the rest.
 * **Built for load**: a session gathers what you add and writes it in one transaction, batched with `UNWIND` and merged on primary keys.
 * **Neo4j and Memgraph**: tested against both, with the constraints and indexes each one needs.

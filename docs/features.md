@@ -68,7 +68,7 @@ A `Publication` is written `:Publication` only, and a publication and an author 
 
 ## Cypher, one step away
 
-CypherModel does not try to replace Cypher. The query builder covers the everyday matches, filters, traversals and pagination; anything else is written in Cypher, with parameters, and still returns typed models.
+CypherModel does not try to replace Cypher. The query builder covers the everyday reads on one model: filters, ordering and pagination. Anything else, traversals included, is written in Cypher, with parameters, and still returns typed models. Traversals in the builder are on the [roadmap](design.md).
 
 ## Built for heavy writes
 
