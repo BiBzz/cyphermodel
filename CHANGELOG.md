@@ -7,6 +7,8 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Added
 
 - `select()`, `get()` and `cypher()` read a node asked for as a base model with
@@ -47,5 +49,6 @@ First version published on PyPI.
 - Dates: stdlib types, and the `whenever` types when it is installed
   (`cyphermodel[whenever]`).
 
-[Unreleased]: https://gitlab.com/businessagile/libraries/cyphermodel/-/compare/v0.1.0...development
+[Unreleased]: https://gitlab.com/businessagile/libraries/cyphermodel/-/compare/v0.2.0...development
+[0.2.0]: https://gitlab.com/businessagile/libraries/cyphermodel/-/compare/v0.1.0...v0.2.0
 [0.1.0]: https://gitlab.com/businessagile/libraries/cyphermodel/-/tags/v0.1.0
