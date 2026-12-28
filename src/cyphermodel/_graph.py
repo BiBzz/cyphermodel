@@ -293,6 +293,13 @@ class Session:
         records = await self._run(query, parameters, write=False)
         return Result([hydrate(statement.model, record["n"]) for record in records])
 
+    async def count(self, statement: Select[Any]) -> int:
+        """How many nodes a `select()` keeps, whatever its offset and limit."""
+        query, parameters = statement.compile_count()
+        records = await self._run(query, parameters, write=False)
+        total: int = records[0]["total"]
+        return total
+
     @overload
     async def cypher(
         self,

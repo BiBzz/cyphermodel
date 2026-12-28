@@ -40,11 +40,7 @@ class Select(Generic[N]):
     def compile(self) -> tuple[str, dict[str, Any]]:
         """The Cypher query of this statement and its parameters."""
         context = Context({self.model: "n"})
-        lines = [f"MATCH (n:{quote(self.model.__label__)})"]
-        if self.predicates:
-            conditions = " AND ".join(p.cypher(context) for p in self.predicates)
-            lines.append(f"WHERE {conditions}")
-        lines.append("RETURN n")
+        lines = [*self._match(context), "RETURN n"]
         if self.orderings:
             keys = ", ".join(o.cypher(context) for o in self.orderings)
             lines.append(f"ORDER BY {keys}")
@@ -53,6 +49,19 @@ class Select(Generic[N]):
         if self.count is not None:
             lines.append(f"LIMIT {context.parameter(self.count)}")
         return "\n".join(lines), context.parameters
+
+    def compile_count(self) -> tuple[str, dict[str, Any]]:
+        """The Cypher query counting the nodes `where()` keeps, and its parameters."""
+        context = Context({self.model: "n"})
+        lines = [*self._match(context), "RETURN count(n) AS total"]
+        return "\n".join(lines), context.parameters
+
+    def _match(self, context: Context) -> list[str]:
+        lines = [f"MATCH (n:{quote(self.model.__label__)})"]
+        if self.predicates:
+            conditions = " AND ".join(p.cypher(context) for p in self.predicates)
+            lines.append(f"WHERE {conditions}")
+        return lines
 
 
 def _count(value: int) -> int:

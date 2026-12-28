@@ -120,6 +120,18 @@ class Property(Expression, Generic[T]):
     def ends_with(self, value: str) -> Predicate:
         return self._compare("ENDS WITH", value)
 
+    def iequals(self, value: str) -> Predicate:
+        return Comparison(self, "=", value, ignore_case=True)
+
+    def icontains(self, value: str) -> Predicate:
+        return Comparison(self, "CONTAINS", value, ignore_case=True)
+
+    def istarts_with(self, value: str) -> Predicate:
+        return Comparison(self, "STARTS WITH", value, ignore_case=True)
+
+    def iends_with(self, value: str) -> Predicate:
+        return Comparison(self, "ENDS WITH", value, ignore_case=True)
+
     def is_null(self) -> Predicate:
         return IsNull(self, negated=False)
 
@@ -152,16 +164,27 @@ class Predicate(Expression):
 
 
 class Comparison(Predicate):
-    __slots__ = ("left", "operator", "right")
+    __slots__ = ("ignore_case", "left", "operator", "right")
 
-    def __init__(self, left: Property[Any], operator: str, right: Any) -> None:
+    def __init__(
+        self,
+        left: Property[Any],
+        operator: str,
+        right: Any,
+        *,
+        ignore_case: bool = False,
+    ) -> None:
         self.left = left
         self.operator = operator
         self.right = right
+        self.ignore_case = ignore_case
 
     def cypher(self, context: Context) -> str:
+        left = self.left.cypher(context)
         right = _operand(self.right, context)
-        return f"{self.left.cypher(context)} {self.operator} {right}"
+        if self.ignore_case:
+            left, right = f"toLower({left})", f"toLower({right})"
+        return f"{left} {self.operator} {right}"
 
 
 class IsNull(Predicate):

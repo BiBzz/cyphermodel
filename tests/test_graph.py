@@ -161,6 +161,29 @@ async def test_select(graph: Graph) -> None:
         assert found.all() == [RELOADED]
 
 
+async def test_count_ignores_the_page_and_keeps_the_conditions(graph: Graph) -> None:
+    await seed(graph)
+    async with graph.session() as session:
+        page = select(Person).order_by(Person.name).offset(1).limit(1)
+        assert await session.count(page) == 3
+        assert await session.count(page.where(col(Person.born) < 1966)) == 2
+        assert await session.count(select(Event)) == 0
+
+
+async def test_comparisons_that_ignore_case(graph: Graph) -> None:
+    await seed(graph)
+    title = col(Movie.title)
+    async with graph.session() as session:
+        for condition, total in [
+            (title.iequals("the MATRIX"), 1),
+            (title.icontains("MATRIX"), 2),
+            (title.istarts_with("THE"), 2),
+            (title.iends_with("RELOADED"), 1),
+            (title.contains("MATRIX"), 0),
+        ]:
+            assert await session.count(select(Movie).where(condition)) == total
+
+
 async def test_cypher_returns(graph: Graph) -> None:
     await seed(graph)
 

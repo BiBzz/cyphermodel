@@ -7,6 +7,13 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- `session.count(statement)`: how many nodes a `select()` keeps, whatever its
+  offset and limit, for the total of a page.
+- `iequals()`, `icontains()`, `istarts_with()` and `iends_with()` on a property
+  ignore case.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added
