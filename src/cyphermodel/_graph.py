@@ -232,9 +232,9 @@ class Session:
 
     async def commit(self) -> None:
         """Write what was added and deleted, in one transaction."""
-        statements = _plan(self._pending.values())
-        if not statements:
+        if not self._pending:
             return
+        statements = _plan(self._pending.values(), await self.graph.dialect())
         batch = self.graph.batch_size
 
         async def work(tx: AsyncManagedTransaction) -> None:
@@ -380,7 +380,7 @@ class Session:
 
 
 def _plan(
-    pending: Iterable[tuple[int, GraphModel]],
+    pending: Iterable[tuple[int, GraphModel]], dialect: Dialect
 ) -> list[tuple[str, list[dict[str, Any]], type[GraphModel] | None]]:
     groups: dict[
         tuple[int, type[GraphModel], tuple[type[Node], ...]], list[dict[str, Any]]
@@ -390,7 +390,7 @@ def _plan(
         groups.setdefault(group, []).append(_row(step, instance))
     return [
         (
-            _statement(step, model, ends),
+            _statement(step, model, ends, dialect),
             rows,
             model if step == _RELATIONSHIP_MERGE else None,
         )
@@ -418,7 +418,9 @@ def _row(step: int, instance: GraphModel) -> dict[str, Any]:
     return row
 
 
-def _statement(step: int, model: type[GraphModel], ends: tuple[type[Node], ...]) -> str:
+def _statement(
+    step: int, model: type[GraphModel], ends: tuple[type[Node], ...], dialect: Dialect
+) -> str:
     if issubclass(model, Node):
         key = quote(primary_key(model)[1])
         node = f"(n:{quote(model.__label__)} {{{key}: row.key}})"
@@ -440,9 +442,13 @@ def _statement(step: int, model: type[GraphModel], ends: tuple[type[Node], ...])
     if step == _RELATIONSHIP_MERGE:
         # Memgraph lets two concurrent MERGE create the same relationship: writing
         # the source first makes them conflict, so the driver runs the loser again
-        return (
-            f"UNWIND $rows AS row MATCH {source_node} MATCH {target_node} "
+        lock = (
             f"SET s.{source_key} = s.{source_key} "
+            if dialect is Dialect.MEMGRAPH
+            else ""
+        )
+        return (
+            f"UNWIND $rows AS row MATCH {source_node} MATCH {target_node} {lock}"
             f"MERGE (s)-{edge}->(t) SET r += row.properties "
             "RETURN count(DISTINCT row) AS written"
         )

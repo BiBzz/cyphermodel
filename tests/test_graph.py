@@ -264,6 +264,28 @@ async def test_concurrent_commits_create_a_relationship_once(graph: Graph) -> No
         assert written.one() == len(pairs)
 
 
+async def test_concurrent_commits_from_one_source_are_all_written(
+    graph: Graph,
+) -> None:
+    keanu = Person(name="Keanu Reeves")
+    movies = [Movie(title=f"Movie {i}", released=1999) for i in range(20)]
+    async with graph.session() as session:
+        session.add_all([keanu, *movies])
+        await session.commit()
+
+    async def link(movie: Movie) -> None:
+        async with graph.session() as session:
+            session.add(ActsIn(source=keanu, target=movie))
+            await session.commit()
+
+    await asyncio.gather(*(link(movie) for movie in movies))
+    async with graph.session() as session:
+        written = await session.cypher(
+            "MATCH (:Person)-[r:ACTS_IN]->(:Movie) RETURN count(r)", returns=int
+        )
+        assert written.one() == len(movies)
+
+
 async def test_dates(graph: Graph) -> None:
     # the second 02:30 of the night the clocks go back
     zoned = ZonedDateTime("2026-10-25T02:30:00.123456+01:00[Europe/Paris]")

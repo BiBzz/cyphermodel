@@ -74,6 +74,7 @@ CypherModel does not try to replace Cypher. The query builder covers the everyda
 
 - Writes are grouped and sent with `UNWIND`, one query for many rows, in one transaction per commit.
 - Managed transactions retry transient conflicts, and `commit()` also retries the race of two concurrent `MERGE` on the same key in Memgraph. `cypher(write=True)` does not retry that race.
+- On Memgraph, a commit that writes a relationship conflicts with any concurrent write of its source node and is retried after a wait, which is slow when many tasks do it at once: write the relationships that leave one node in one commit.
 - Coming next: writers that touch the same node will share a queue with a single writer, so that many concurrent tasks attaching edges to one node stop conflicting.
 
 These patterns come from a production pipeline that links millions of scientific publications in Memgraph.
