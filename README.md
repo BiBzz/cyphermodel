@@ -126,7 +126,7 @@ async def write() -> None:
         await session.commit()
 ```
 
-The session gathers what you add and writes it in one transaction, with `MERGE` on the primary keys, batched with `UNWIND`. Writing the same objects again changes nothing.
+The session gathers what you add and writes it in one transaction, with `MERGE` on the primary keys, batched with `UNWIND`. Writing the same objects again changes nothing. Adding a node whose key exists replaces every property its model declares, so a field left out goes back to its default, and `None` removes the property.
 
 ### Read from the graph
 

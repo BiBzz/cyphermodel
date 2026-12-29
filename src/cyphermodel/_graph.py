@@ -438,8 +438,11 @@ def _statement(step: int, model: type[GraphModel], ends: tuple[type[Node], ...])
     target_node = f"(t:{quote(target.__label__)} {{{target_key}: row.target}})"
     edge = f"[r:{quote(model.__type__)}]"
     if step == _RELATIONSHIP_MERGE:
+        # Memgraph lets two concurrent MERGE create the same relationship: writing
+        # the source first makes them conflict, so the driver runs the loser again
         return (
             f"UNWIND $rows AS row MATCH {source_node} MATCH {target_node} "
+            f"SET s.{source_key} = s.{source_key} "
             f"MERGE (s)-{edge}->(t) SET r += row.properties "
             "RETURN count(DISTINCT row) AS written"
         )

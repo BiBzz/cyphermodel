@@ -28,6 +28,8 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### Fixed
 
+- Concurrent commits of the same relationship created it several times on
+  Memgraph. Commits that share a source node now run one after the other there.
 - A `neo4j.time.Duration` was sent to the graph as a list.
 
 ## [0.2.0] - 2026-12-27

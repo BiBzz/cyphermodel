@@ -46,7 +46,7 @@ A node carries its own label and the labels of the node models its class inherit
 
 1. relationship deletes, then node deletes (`DETACH DELETE`), so that a relationship added to a node deleted in the same commit fails instead of vanishing;
 2. node merges: `UNWIND $rows AS row MERGE (n:Label {key: row.key}) SET n:Inherited, n += row.properties`;
-3. relationship merges, which `MATCH` both ends and count the input rows they wrote (`count(DISTINCT row)`, so duplicate keys cannot hide a missing row): a missing end raises `MissingEndpointError` and rolls everything back, instead of skipping the row silently.
+3. relationship merges, which `MATCH` both ends and count the input rows they wrote (`count(DISTINCT row)`, so duplicate keys cannot hide a missing row): a missing end raises `MissingEndpointError` and rolls everything back, instead of skipping the row silently. The source key is first set to itself: Memgraph lets two concurrent `MERGE` create the same relationship, and this write makes them conflict. Commits that share a source node therefore run one after the other on Memgraph.
 
 A relationship end is an instance of the declared node model or of a subclass. It is matched on the label and key of its own class, so relationships are also grouped by the classes of their ends. After a failed commit the pending work stays, for `commit()` again or `rollback()`.
 
@@ -60,7 +60,7 @@ Reads do not flush pending writes: a read sees what is committed. The driver ret
 
 `exec()`, `get()` and `cypher()` read every record inside the transaction, then validate them, so a `Result` is a plain list with `all()`, `first()`, `one()` and `one_or_none()`. `count()` runs the conditions of a `select()` without its ordering, offset and limit, so the statement of a page also gives its total. `cypher()` is overloaded on `returns=`: nothing gives dicts, one type gives that type, a tuple of up to four types gives tuples. Node and relationship values, map projections and Pydantic models read from several columns are validated by the model; other types by a cached `TypeAdapter`. A relationship is read with its two ends, which the query must return too; otherwise the read fails with a message that says so. A null column read as a model asks for `returns=Model | None`.
 
-`cypher()` takes a `LiteralString`, as the driver does, so a query built from user input is a type error. Labels, types and property names are checked as plain identifiers when a model is defined, and again by `quote()` where any name enters Cypher, so a hand built `Property` cannot inject backticks; every value is a parameter.
+`cypher()` takes a `LiteralString`, as the driver does, so a query built from user input is an error for the type checkers that check `LiteralString`, such as pyright; mypy does not. Labels, types and property names are checked as plain identifiers when a model is defined, and again by `quote()` where any name enters Cypher, so a hand built `Property` cannot inject backticks; every value is a parameter.
 
 ## Values in and out
 

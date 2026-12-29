@@ -1,3 +1,4 @@
+import asyncio
 from typing import LiteralString
 
 import pytest
@@ -239,6 +240,28 @@ async def test_read_transactions_refuse_writes(graph: Graph) -> None:
         with pytest.raises(Neo4jError):
             await session.cypher("CREATE (:Person {name: 'Intruder'})")
     assert await count(graph) == 0
+
+
+async def test_concurrent_commits_create_a_relationship_once(graph: Graph) -> None:
+    pairs = [
+        (Person(name=f"Actor {i}"), Movie(title=f"Movie {i}", released=1999))
+        for i in range(30)
+    ]
+    async with graph.session() as session:
+        session.add_all([node for pair in pairs for node in pair])
+        await session.commit()
+
+    async def link(person: Person, movie: Movie) -> None:
+        async with graph.session() as session:
+            session.add(ActsIn(source=person, target=movie))
+            await session.commit()
+
+    await asyncio.gather(*(link(*pair) for pair in pairs for _ in range(4)))
+    async with graph.session() as session:
+        written = await session.cypher(
+            "MATCH (:Person)-[r:ACTS_IN]->(:Movie) RETURN count(r)", returns=int
+        )
+        assert written.one() == len(pairs)
 
 
 async def test_dates(graph: Graph) -> None:

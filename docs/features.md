@@ -24,7 +24,7 @@ A node is a Pydantic model: validation, serialization, aliases, computed fields 
 
 ## Relationships as models
 
-Graphs are about relationships. A relationship model declares its source and target node models and its own properties, and is created, matched and deleted like a node.
+Graphs are about relationships. A relationship model declares its source and target node models and its own properties, and is created and deleted like a node. It is read with `cypher()`: `select()` and `get()` take node models only.
 
 ## Labels follow inheritance
 
@@ -73,7 +73,7 @@ CypherModel does not try to replace Cypher. The query builder covers the everyda
 ## Built for heavy writes
 
 - Writes are grouped and sent with `UNWIND`, one query for many rows, in one transaction per commit.
-- Managed transactions retry transient conflicts, and the race of two concurrent `MERGE` on the same key in Memgraph is retried too.
+- Managed transactions retry transient conflicts, and `commit()` also retries the race of two concurrent `MERGE` on the same key in Memgraph. `cypher(write=True)` does not retry that race.
 - Coming next: writers that touch the same node will share a queue with a single writer, so that many concurrent tasks attaching edges to one node stop conflicting.
 
 These patterns come from a production pipeline that links millions of scientific publications in Memgraph.
