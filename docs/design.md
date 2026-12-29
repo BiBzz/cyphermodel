@@ -26,9 +26,10 @@ CypherModel is designed in the open. This page states what it aims at, what it l
 |---|---|
 | 0.1 (released) | Connection and session, raw Cypher with typed results, node and relationship models, `MERGE` by primary key, batched writes, `select()` on one model with filters, ordering and pagination, constraints and indexes from models, Memgraph and Neo4j test matrix |
 | 0.2 (released) | Labels inherited from base models, relationships and typed reads that follow them |
-| 0.3 | Traversals in `select()`, several models per query, counting, pagination with [fastapi-object-pagination](https://fastapi-object-pagination.businessagile.eu) |
-| 0.4 | Navigation between related nodes, relationship property indexes |
-| 0.5 | Shared write queues for hot nodes, write metrics |
+| 0.3 (released) | Counting, comparisons ignoring case, dates and times in whenever types only |
+| 0.4 | Traversals in `select()`, several models per query |
+| 0.5 | Navigation between related nodes, relationship property indexes |
+| 0.6 | Shared write queues for hot nodes, write metrics |
 | 0.6 | FastAPI recipes, documentation tutorial |
 | later | Embedded engines (LadybugDB), measured native acceleration |
 

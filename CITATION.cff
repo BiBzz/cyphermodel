@@ -9,8 +9,8 @@ authors:
     email: alexandre.berrebi@businessagile.eu
     affiliation: Business Agile
     website: https://businessagile.eu/en/about
-version: 0.2.0
-date-released: 2026-12-27
+version: 0.3.0
+date-released: 2026-12-29
 license: MIT
 url: https://cyphermodel.businessagile.eu
 repository-code: https://github.com/BiBzz/cyphermodel

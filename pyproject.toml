@@ -1,6 +1,6 @@
 [project]
 name = "cyphermodel"
-version = "0.2.0"
+version = "0.3.0"
 description = "Graph databases in Python, fully async and strongly typed: Pydantic models for Cypher."
 readme = "README.md"
 license = "MIT"
