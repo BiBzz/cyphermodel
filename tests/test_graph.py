@@ -1,11 +1,18 @@
-from datetime import datetime
 from typing import LiteralString
 
 import pytest
 from neo4j import AsyncGraphDatabase
 from neo4j.exceptions import Neo4jError
 from pydantic import BaseModel
-from whenever import Date, Instant, PlainDateTime, TimeDelta, ZonedDateTime
+from whenever import (
+    Date,
+    Instant,
+    OffsetDateTime,
+    PlainDateTime,
+    Time,
+    TimeDelta,
+    ZonedDateTime,
+)
 
 from cyphermodel import (
     CypherModelError,
@@ -235,32 +242,42 @@ async def test_read_transactions_refuse_writes(graph: Graph) -> None:
 
 
 async def test_dates(graph: Graph) -> None:
-    zoned = ZonedDateTime(2026, 12, 14, 22, 30, tz="Europe/Paris")
+    # the second 02:30 of the night the clocks go back
+    zoned = ZonedDateTime("2026-10-25T02:30:00.123456+01:00[Europe/Paris]")
     event = Event(
         code="launch",
         genre=Genre.SCIENCE_FICTION,
-        at=Instant.from_utc(2026, 12, 14, 21, 30).to_stdlib(),
-        local=PlainDateTime(2026, 12, 14, 21, 30).to_stdlib(),
-        day=Date(2026, 12, 14).to_stdlib(),
         instant=Instant.from_utc(2026, 12, 14, 21, 30),
         zoned=zoned,
         plain=PlainDateTime(2026, 12, 14, 22, 30),
         calendar_day=Date(2026, 12, 14),
+        offset=OffsetDateTime(2026, 12, 14, 22, 30, offset=TimeDelta(hours=-3)),
+        doors=Time(21, 15, nanosecond=5_000),
+        length=TimeDelta(hours=30, microseconds=7),
     )
     async with graph.session() as session:
         session.add(event)
         await session.commit()
         assert await session.get(Event, "launch") == event
-        moment = await session.cypher(
-            "MATCH (e:Event) RETURN e.zoned", returns=datetime
+        rows = await session.cypher(
+            "MATCH (e:Event) RETURN e.instant AS instant, e.zoned AS zoned, "
+            "e.plain AS plain, e.offset AS offset, e.calendar_day AS calendar_day, "
+            "e.doors AS doors, e.length AS length"
         )
-        assert moment.one() == zoned.to_stdlib()
+        assert rows.one() == event.model_dump(exclude={"code", "genre"})
         later = await session.cypher(
             "MATCH (e:Event) RETURN e.instant + $gap",
-            {"gap": TimeDelta(hours=1).to_stdlib()},
+            {"gap": TimeDelta(hours=1)},
             returns=Instant,
         )
         assert later.one() == Instant.from_utc(2026, 12, 14, 22, 30)
+        found = select(Event).where(
+            col(Event.zoned) == zoned,
+            col(Event.length) == TimeDelta(hours=30, microseconds=7),
+            col(Event.calendar_day) == Date(2026, 12, 14),
+            col(Event.doors) > Time(21, 15),
+        )
+        assert await session.count(found) == 1
 
 
 async def test_naive_values_read_as_instants_are_utc(graph: Graph) -> None:

@@ -1,7 +1,14 @@
-from datetime import date, datetime
 from enum import StrEnum
 
-from whenever import Date, Instant, PlainDateTime, ZonedDateTime
+from whenever import (
+    Date,
+    Instant,
+    OffsetDateTime,
+    PlainDateTime,
+    Time,
+    TimeDelta,
+    ZonedDateTime,
+)
 
 from cyphermodel import Field, GraphModel, Node, Relationship
 
@@ -34,13 +41,13 @@ class Genre(StrEnum):
 class Event(Node):
     code: str = Field(primary_key=True)
     genre: Genre = Genre.DRAMA
-    at: datetime | None = None
-    local: datetime | None = None
-    day: date | None = None
     instant: Instant | None = None
     zoned: ZonedDateTime | None = None
     plain: PlainDateTime | None = None
     calendar_day: Date | None = None
+    offset: OffsetDateTime | None = None
+    doors: Time | None = None
+    length: TimeDelta | None = None
 
 
 class Keyed(GraphModel):

@@ -1,13 +1,10 @@
 from collections.abc import Mapping
-from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 from enum import Enum
 from functools import cache
-from sys import modules
 from types import UnionType
 from typing import Annotated, Any, Union, get_args, get_origin
 from uuid import UUID
-from zoneinfo import ZoneInfo
 
 from neo4j.graph import Node as Neo4jNode
 from neo4j.graph import Path as Neo4jPath
@@ -18,12 +15,20 @@ from neo4j.time import Duration as Neo4jDuration
 from neo4j.time import Time as Neo4jTime
 from pydantic import BaseModel, SecretBytes, SecretStr
 from pydantic_core import to_jsonable_python
-from pytz import FixedOffset
 from pytz import timezone as pytz_timezone
+from whenever import (
+    Date,
+    Instant,
+    OffsetDateTime,
+    PlainDateTime,
+    Time,
+    TimeDelta,
+    ZonedDateTime,
+)
 
+from ._errors import ModelDefinitionError
 
-def _is_whenever(value: object) -> bool:
-    return type(value).__module__.partition(".")[0] == "whenever"
+_Moment = Instant | OffsetDateTime | PlainDateTime | ZonedDateTime
 
 
 def to_graph(value: Any) -> Any:
@@ -38,28 +43,60 @@ def to_graph(value: Any) -> Any:
         return to_graph(value.model_dump(by_alias=True))
     if isinstance(value, Mapping):
         return {str(key): to_graph(item) for key, item in value.items()}
+    # before the sequences: the driver's Duration is a tuple
+    if isinstance(value, Neo4jDate | Neo4jDateTime | Neo4jDuration | Neo4jTime):
+        return value
     if isinstance(value, list | tuple | set | frozenset):
         return [to_graph(item) for item in value]
-    if isinstance(value, datetime):
-        if isinstance(value.tzinfo, ZoneInfo):
-            # the driver passes its own DateTime to ZoneInfo.utcoffset: it misreads it
-            return value.astimezone(pytz_timezone(value.tzinfo.key))
-        return value
-    if isinstance(value, time):
-        offset = value.utcoffset()
-        if offset is None:
-            return value
-        return value.replace(tzinfo=FixedOffset(int(offset.total_seconds()) // 60))
-    if isinstance(value, date | timedelta | Neo4jDuration):
-        return value
-    if _is_whenever(value) and hasattr(value, "to_stdlib"):
-        return to_graph(value.to_stdlib())
+    if isinstance(value, _Moment):
+        return _to_driver_datetime(value)
+    if isinstance(value, Date):
+        return Neo4jDate(value.year, value.month, value.day)
+    if isinstance(value, Time):
+        return Neo4jTime.from_native(value.to_stdlib()).replace(
+            nanosecond=value.nanosecond
+        )
+    if isinstance(value, TimeDelta):
+        return Neo4jDuration(nanoseconds=value.total("nanoseconds"))
+    if type(value).__module__ == "datetime":
+        raise TypeError(
+            f"a datetime.{type(value).__name__} is not written to the graph: "
+            "use the whenever types"
+        )
     if isinstance(value, SecretStr | SecretBytes):
         raise TypeError(
             "a secret is not written to the graph: declare its field with "
             "Field(stored=False), or store a plain value on purpose"
         )
     return to_graph(to_jsonable_python(value))
+
+
+def _to_driver_datetime(value: _Moment) -> Neo4jDateTime:
+    if isinstance(value, Instant):
+        value = value.to_fixed_offset()
+    native = value.to_stdlib()
+    if isinstance(value, ZonedDateTime):
+        # the driver passes its own DateTime to ZoneInfo.utcoffset: it misreads it
+        native = native.astimezone(pytz_timezone(str(native.tzinfo)))
+    return Neo4jDateTime.from_native(native).replace(nanosecond=value.nanosecond)
+
+
+def _from_driver_datetime(value: Neo4jDateTime) -> _Moment:
+    plain = PlainDateTime(
+        value.year,
+        value.month,
+        value.day,
+        value.hour,
+        value.minute,
+        value.second,
+        nanosecond=value.nanosecond,
+    )
+    offset = value.utcoffset()
+    if offset is None:
+        return plain
+    moment = plain.assume_fixed_offset(TimeDelta(offset))
+    zone = getattr(value.tzinfo, "zone", None)
+    return moment.to_tz(zone) if zone else moment
 
 
 def is_map(value: Any) -> bool:
@@ -70,21 +107,22 @@ def is_map(value: Any) -> bool:
 
 
 def from_graph(value: Any) -> Any:
-    """A value read from the driver as plain Python: dicts, lists and stdlib dates."""
+    """A value read from the driver as plain Python: dicts, lists and whenever dates."""
     if isinstance(value, Neo4jDateTime):
-        native = value.to_native()
-        zone = getattr(native.tzinfo, "zone", None)
-        # the driver names zones with pytz, which whenever does not take
-        return native.astimezone(ZoneInfo(zone)) if zone else native
-    if isinstance(value, Neo4jDate | Neo4jTime):
-        return value.to_native()
+        return _from_driver_datetime(value)
+    if isinstance(value, Neo4jDate):
+        return Date(value.year, value.month, value.day)
+    if isinstance(value, Neo4jTime):
+        if value.tzinfo is not None:
+            return value
+        return Time(value.hour, value.minute, value.second, nanosecond=value.nanosecond)
     if isinstance(value, Neo4jDuration):
         if value.months:
             return value
-        return timedelta(
-            days=value.days,
+        return TimeDelta(
+            hours=24 * value.days,
             seconds=value.seconds,
-            microseconds=value.nanoseconds // 1000,
+            nanoseconds=value.nanoseconds,
         )
     if isinstance(value, Neo4jNode | Neo4jRelationship):
         return {key: from_graph(item) for key, item in value.items()}
@@ -113,57 +151,40 @@ def unwrap(annotation: Any) -> Any:
     return annotation
 
 
-def to_whenever(annotation: Any, value: Any) -> Any:
-    """A stdlib date or time as the whenever type a field declares, if it does."""
+def to_declared(annotation: Any, value: Any) -> Any:
+    """A date and time read from the graph as the type a field declares."""
     target = unwrap(annotation)
-    if (
-        value is None
-        or not isinstance(target, type)
-        or target.__module__.partition(".")[0] != "whenever"
-        or type(value) is target
-    ):
-        return value
-    name = target.__name__
-    if name == "Instant" and isinstance(value, datetime) and value.tzinfo is None:
-        # a LocalDateTime read into an Instant is taken as UTC
-        value = value.replace(tzinfo=UTC)
-    if isinstance(value, _STDLIB.get(name, ())):
-        return target(value)
+    if target is Instant:
+        if isinstance(value, PlainDateTime):
+            # a LocalDateTime read into an Instant is taken as UTC
+            return value.assume_utc()
+        if isinstance(value, OffsetDateTime | ZonedDateTime):
+            return value.to_instant()
+    if target is OffsetDateTime and isinstance(value, ZonedDateTime):
+        return value.to_fixed_offset()
     return value
 
 
-_STDLIB: dict[str, type | tuple[type, ...]] = {
-    "Instant": datetime,
-    "ZonedDateTime": datetime,
-    "OffsetDateTime": datetime,
-    "PlainDateTime": datetime,
-    "Date": date,
-    "Time": time,
-    "TimeDelta": timedelta,
-}
-
-
 @cache
-def whenever_fields(model: type[BaseModel]) -> dict[str, Any]:
-    """The fields of a model declared with a whenever type, by input key."""
-    if "whenever" not in modules:
-        return {}
-    found: dict[str, Any] = {}
-    for name, info in model.model_fields.items():
-        target = unwrap(info.annotation)
-        if (
-            isinstance(target, type)
-            and target.__module__.partition(".")[0] == "whenever"
-        ):
-            found[info.alias or name] = info.annotation
-    return found
-
-
-def with_whenever(model: type[BaseModel], data: dict[str, Any]) -> dict[str, Any]:
-    fields = whenever_fields(model)
-    if not fields:
-        return data
+def _moment_fields(model: type[BaseModel]) -> dict[str, Any]:
     return {
-        key: to_whenever(fields[key], item) if key in fields else item
+        info.alias or name: info.annotation
+        for name, info in model.model_fields.items()
+        if unwrap(info.annotation) in (Instant, OffsetDateTime)
+    }
+
+
+def with_declared(model: type[BaseModel], data: dict[str, Any]) -> dict[str, Any]:
+    fields = _moment_fields(model)
+    return {
+        key: to_declared(fields[key], item) if key in fields else item
         for key, item in data.items()
     }
+
+
+def check_date_type(owner: str, annotation: Any) -> None:
+    target = unwrap(annotation)
+    if isinstance(target, type) and target.__module__ == "datetime":
+        raise ModelDefinitionError(
+            f"{owner} is a datetime.{target.__name__}: declare it with a whenever type"
+        )

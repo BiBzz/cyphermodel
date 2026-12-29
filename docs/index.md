@@ -62,14 +62,10 @@ A graph database reachable over Bolt: **Neo4j** 5 or later, or **Memgraph**.
 ```console
 $ pip install cyphermodel
 ---> 100%
-Successfully installed cyphermodel neo4j pydantic
+Successfully installed cyphermodel neo4j pydantic whenever
 ```
 
-To use the <a href="https://whenever.readthedocs.io" target="_blank">whenever</a> date and time types in your models:
-
-```console
-$ pip install "cyphermodel[whenever]"
-```
+Dates and times are <a href="https://whenever.readthedocs.io" target="_blank">whenever</a> types, installed with CypherModel.
 
 ## Example
 

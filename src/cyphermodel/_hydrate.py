@@ -16,7 +16,7 @@ from ._model import (
     most_precise,
     nullable_properties,
 )
-from ._values import from_graph, is_union, to_whenever, unwrap, with_whenever
+from ._values import from_graph, is_union, to_declared, unwrap, with_declared
 
 
 @cache
@@ -54,11 +54,11 @@ def hydrate(target: Any, value: Any) -> Any:
                 f"cannot read a {target.__name__} from {type(value).__name__} {value!r}"
             )
         return _validate(target, data)
-    return _adapter(target).validate_python(to_whenever(target, from_graph(value)))
+    return _adapter(target).validate_python(to_declared(target, from_graph(value)))
 
 
 def _validate(target: type[BaseModel], data: dict[str, Any]) -> Any:
-    data = with_whenever(target, data)
+    data = with_declared(target, data)
     if issubclass(target, GraphModel):
         # SET n += {p: null} removes p, so an absent property reads as None
         for prop in nullable_properties(target):

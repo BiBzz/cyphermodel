@@ -15,7 +15,7 @@ This page records how CypherModel is built and why, for contributors. The [desig
 | `_expression.py` | `Property`, predicates, orderings, and their compilation to Cypher with parameters |
 | `_select.py` | `select()` and the immutable `Select` statement |
 | `_graph.py` | `Graph` (driver, dialect, schema) and `Session` (unit of work, reads, raw Cypher) |
-| `_values.py` | values sent to Bolt and read back, whenever support |
+| `_values.py` | values sent to Bolt and read back, as whenever types |
 | `_hydrate.py` | records read as the types `returns=` asks |
 | `_result.py` | `Result`, the rows of a query |
 
@@ -64,13 +64,12 @@ Reads do not flush pending writes: a read sees what is committed. The driver ret
 
 ## Values in and out
 
-- Out: enums as their value, UUID and Decimal as strings, whenever types through `to_stdlib()`, other types (URLs, IP addresses, paths) as Pydantic serializes them to JSON. Decimal is text in the graph, so it compares and sorts as text: store money as integer cents.
+- Out: enums as their value, UUID and Decimal as strings, whenever types as the driver's own temporal types, which keep nanoseconds, other types (URLs, IP addresses, paths) as Pydantic serializes them to JSON. Decimal is text in the graph, so it compares and sorts as text: store money as integer cents.
 - Refused: maps and lists of maps (a nested model, a `dict` field), which Memgraph stores and Neo4j rejects, so both refuse them at commit; and secrets (`SecretStr`), which would be written as their mask.
-- Times with an offset are sent with a pytz fixed offset, for the same reason as below.
 - Zoned datetimes are sent with a pytz zone. The driver passes its own `DateTime` to `tzinfo.utcoffset()`, and `ZoneInfo.utcoffset()` misreads that object: wrong offsets, or a crash of the interpreter, with every driver version tested (5.28 to 6.4). pytz is already a dependency of the driver.
-- In: driver temporal types become stdlib types, pytz zones become `ZoneInfo`, then fields declared with a whenever type are converted. A naive datetime read into an `Instant` is taken as UTC.
-- whenever types are converted in top-level fields, optional or not; inside a list or a nested model they are not.
-- whenever is never imported by CypherModel: a model that uses its types has imported it already. The `whenever` extra only declares the version floor.
+- In: driver temporal types become whenever types: a datetime without a zone a `PlainDateTime`, one with an offset an `OffsetDateTime`, one with a named zone a `ZonedDateTime`. A field declared as an `Instant` takes the three, the first as UTC.
+- That conversion to `Instant` covers top-level fields, optional or not, not the items of a list.
+- The standard `datetime` types are refused, in models and as values, so that one library decides what a zone means. A duration with months and a time with an offset have no whenever type: they stay `neo4j.time` types.
 
 ## Schema
 
@@ -78,6 +77,6 @@ Reads do not flush pending writes: a read sees what is committed. The driver ret
 
 ## Dependencies
 
-Runtime dependencies are `neo4j`, `pydantic` and `pytz` (already required by the driver, declared because CypherModel imports it), with lower bounds only: a library must not pin what the application installs. The two-week rule applies through `exclude-newer` in `[tool.uv]`, and development tools are pinned exactly. CI runs the tests on Python 3.11 to 3.14 against Neo4j 5.26, Neo4j 2026.10 and Memgraph 3.14, and once with the oldest declared versions.
+Runtime dependencies are `neo4j`, `pydantic`, `whenever` and `pytz` (already required by the driver, declared because CypherModel imports it), with lower bounds only: a library must not pin what the application installs. The two-week rule applies through `exclude-newer` in `[tool.uv]`, and development tools are pinned exactly. CI runs the tests on Python 3.11 to 3.14 against Neo4j 5.26, Neo4j 2026.10 and Memgraph 3.14, and once with the oldest declared versions.
 
 There is no settings object: a library takes its configuration as arguments (`Graph(url, auth=..., database=..., batch_size=..., write_attempts=...)`), and the application reads them from its own settings.

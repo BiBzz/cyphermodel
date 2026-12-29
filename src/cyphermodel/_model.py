@@ -27,7 +27,7 @@ from pydantic.fields import FieldInfo
 from ._errors import ModelDefinitionError
 from ._expression import Property, check_identifier
 from ._fields import Field, graph_field
-from ._values import is_map, is_union, to_graph
+from ._values import check_date_type, is_map, is_union, to_graph
 
 _WORD_BOUNDARY = compile_pattern(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 
@@ -124,6 +124,7 @@ class GraphModel(BaseModel, metaclass=GraphMeta):
                         "default to be read back"
                     )
                 continue
+            check_date_type(f"{cls.__name__}.{name}", info.annotation)
             properties[name] = property_name(name, info)
         cls.__graph_properties__ = properties
 

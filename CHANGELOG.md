@@ -14,6 +14,20 @@ and the project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - `iequals()`, `icontains()`, `istarts_with()` and `iends_with()` on a property
   ignore case.
 
+### Changed
+
+- **Breaking:** dates and times are whenever types only. Values read with
+  `cypher()` are whenever types, a field declared as a `datetime` type raises
+  `ModelDefinitionError`, and a `datetime` value sent to the graph raises
+  `TypeError`. A duration with months and a time with an offset, which whenever
+  does not have, are still read as `neo4j.time` types.
+- **Breaking:** whenever is a dependency, and the `whenever` extra is gone.
+- Datetimes, times and durations keep their nanoseconds.
+
+### Fixed
+
+- A `neo4j.time.Duration` was sent to the graph as a list.
+
 ## [0.2.0] - 2026-12-27
 
 ### Added

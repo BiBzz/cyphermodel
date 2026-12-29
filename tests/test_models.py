@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from datetime import time, timedelta, timezone
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 from typing import Generic, TypeVar
 from uuid import UUID
 
 import pytest
-from neo4j.time import DateTime as Neo4jDateTime
 from pydantic import BaseModel, HttpUrl, SecretStr
 from whenever import Instant, ZonedDateTime
 
@@ -32,7 +31,7 @@ from cyphermodel._model import (
     key_of,
     most_precise,
 )
-from cyphermodel._values import to_graph
+from cyphermodel._values import from_graph, to_graph
 
 from .models import (
     ActsIn,
@@ -208,7 +207,7 @@ def test_values_sent_to_the_graph() -> None:
     assert to_graph({"rows": [Row(amount=Decimal("1.5"))]}) == {
         "rows": [{"amount": "1.5"}]
     }
-    moment = Instant.from_utc(2026, 12, 14).to_stdlib()
+    moment = to_graph(Instant.from_utc(2026, 12, 14))
     assert to_graph(moment) is moment
     assert graph_properties(Event(code="e", genre=Genre.DRAMA))["genre"] == "drama"
 
@@ -224,13 +223,12 @@ def test_result_accessors() -> None:
 
 
 def test_zoned_datetimes_are_sent_with_pytz_zones() -> None:
-    moment = ZonedDateTime(2026, 3, 29, 3, 30, tz="Europe/Paris").to_stdlib()
-    sent = to_graph(moment)
-    assert sent == moment
-    assert sent.tzinfo.zone == "Europe/Paris"
+    moment = ZonedDateTime("2026-03-29T03:30:00.000000009[Europe/Paris]")
     for _ in range(20000):
-        native = Neo4jDateTime.from_native(to_graph(moment))
-        assert native.utcoffset() == sent.utcoffset()
+        sent = to_graph(moment)
+        assert sent.tzinfo.zone == "Europe/Paris"
+        assert sent.utcoffset() == timedelta(hours=2)
+        assert from_graph(sent) == moment
 
 
 def test_names_are_checked_where_they_enter_cypher() -> None:
@@ -294,10 +292,16 @@ def test_values_the_graph_cannot_store_are_refused() -> None:
         graph_properties(Nested(code="n", password=SecretStr("x")))
 
 
-def test_aware_times_are_sent_with_fixed_offsets() -> None:
-    sent = to_graph(time(21, 30, tzinfo=timezone(timedelta(hours=2))))
-    assert type(sent.tzinfo).__module__.startswith("pytz")
-    assert sent.utcoffset() == timedelta(hours=2)
+def test_datetime_is_refused() -> None:
+    with pytest.raises(ModelDefinitionError, match=r"Meeting\.at is a datetime\.date"):
+
+        class Meeting(Node):
+            code: str = Field(primary_key=True)
+            at: date | None = None
+
+    for value in (datetime(2026, 1, 2), date(2026, 1, 2), time(3), timedelta(4)):
+        with pytest.raises(TypeError, match="use the whenever types"):
+            to_graph([value])
 
 
 def test_local_annotations_resolve() -> None:
